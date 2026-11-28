@@ -28,7 +28,7 @@ $ErrorActionPreference = 'Stop'
 # ---- 使うソースの版 --------------------------------------------------------
 # abseil / protobuf は Mozc の src/MODULE.bazel が指定している版に合わせる。
 # WIL は MinGW (gcc) に対応した版が必要（v1.0.230629.1 では通らない）。
-$mozc     = @('https://github.com/google/mozc', 'e5f1494923a0a624d01f19c50d57bbdfa03ea5ba')
+$mozc     = @('https://github.com/google/mozc', 'add20269d1d3ad433139364dd6f5444c0f3a6c92')
 $abseil   = @('https://github.com/abseil/abseil-cpp', '20260107.1')
 $protobuf = @('https://github.com/protocolbuffers/protobuf', 'v34.1')
 $wil      = @('https://github.com/microsoft/wil', 'a1c0cbe1d7065aef6333399d3e25608eacdffc0f')

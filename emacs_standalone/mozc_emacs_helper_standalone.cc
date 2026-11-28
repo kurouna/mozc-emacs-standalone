@@ -49,6 +49,7 @@
 #include "absl/status/status.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -162,11 +163,72 @@ void PrintGreetingMessage() {
       break;
   }
 
+  // send-command lists the SendCommand commands this helper accepts, so a
+  // front end can tell whether it may send them (an older helper exits on
+  // SendCommand).  mozc.el reads only the keys it knows.
   absl::FPrintF(stdout,
                 "((mozc-emacs-helper . t)(version . %s)"
-                "(config . ((preedit-method . %s))))\n",
+                "(config . ((preedit-method . %s)))"
+                "(send-command . (convert-reverse undo)))\n",
                 QuoteString(Version::GetMozcVersion()), preedit_method);
   fflush(stdout);
+}
+
+// Parses a SendCommand line, which the official helper does not accept:
+//     (EVENT_ID SendCommand SESSION_ID convert-reverse "TEXT")
+//     (EVENT_ID SendCommand SESSION_ID undo)
+// convert-reverse converts TEXT again (reconversion): the reply is a
+// conversion of TEXT's reading, and canceling it commits TEXT as it was.
+// undo brings the last commit back as a composition, with a deletion range
+// for the committed text.
+// Returns false for any other line, which ParseInputLine then reads.  Errors
+// end the helper, as ParseInputLine does.
+bool ParseSendCommand(absl::string_view line, uint32_t* event_id,
+                      uint32_t* session_id, commands::Input* input) {
+  std::vector<std::string> tokens;
+  if (!TokenizeSExpr(line, &tokens) || tokens.size() < 3 ||
+      tokens[2] != "SendCommand") {
+    return false;
+  }
+  if (tokens.front() != "(" || tokens.back() != ")") {
+    ErrorExit(kErrScanError, "S expression in the wrong format");
+  }
+  if (!absl::SimpleAtoi(tokens[1], event_id)) {
+    ErrorExit(kErrWrongTypeArgument, "Event ID is not an integer");
+  }
+  // '(' EVENT_ID SendCommand SESSION_ID COMMAND [TEXT] ')'
+  if (tokens.size() != 6 && tokens.size() != 7) {
+    ErrorExit(kErrWrongNumberOfArguments, "Wrong number of arguments");
+  }
+  if (!absl::SimpleAtoi(tokens[3], session_id)) {
+    ErrorExit(kErrWrongTypeArgument, "Session ID is not an integer");
+  }
+  input->set_type(commands::Input::SEND_COMMAND);
+  commands::SessionCommand* command = input->mutable_command();
+  const std::string& name = tokens[4];
+  if (name == "convert-reverse") {
+    std::string text;
+    if (tokens.size() != 7) {
+      ErrorExit(kErrWrongNumberOfArguments, "Wrong number of arguments");
+    }
+    if (tokens[5][0] != '\"' || !UnquoteString(tokens[5], &text)) {
+      ErrorExit(kErrWrongTypeArgument, "Wrong text literal");
+    }
+    command->set_type(commands::SessionCommand::CONVERT_REVERSE);
+    command->set_text(text);
+  } else if (name == "undo") {
+    if (tokens.size() != 6) {
+      ErrorExit(kErrWrongNumberOfArguments, "Wrong number of arguments");
+    }
+    command->set_type(commands::SessionCommand::UNDO);
+    // Undo does nothing unless the client can delete the committed text,
+    // as Mozc's IBus and TSF front ends declare.  Only Undo reads it.
+    input->mutable_capability()->set_text_deletion(
+        commands::Capability::DELETE_PRECEDING_TEXT);
+  } else {
+    ErrorExit(kErrVoidFunction, "Unknown command");
+  }
+  return true;
 }
 
 // "C:\..." or "\\server\...".  A relative path would be resolved against
@@ -200,7 +262,10 @@ void ProcessLoop(SessionHandler& handler) {
     uint32_t event_id = 0;
     uint32_t session_id = 0;
 
-    ParseInputLine(line, &event_id, &session_id, command.mutable_input());
+    if (!ParseSendCommand(line, &event_id, &session_id,
+                          command.mutable_input())) {
+      ParseInputLine(line, &event_id, &session_id, command.mutable_input());
+    }
 
     switch (command.input().type()) {
       case commands::Input::CREATE_SESSION:
@@ -222,7 +287,8 @@ void ProcessLoop(SessionHandler& handler) {
         }
         command.clear_output();
         break;
-      case commands::Input::SEND_KEY: {
+      case commands::Input::SEND_KEY:
+      case commands::Input::SEND_COMMAND: {
         auto it = sessions.find(session_id);
         if (it == sessions.end()) {
           // Start a session for an id this helper does not know, as

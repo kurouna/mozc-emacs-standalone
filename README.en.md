@@ -45,6 +45,17 @@ The helper built here holds the `SessionHandler` that normally runs inside the s
 the conversion itself. It speaks the same S-expression protocol over stdin/stdout as the official
 helper, so the official `mozc.el` works with it unchanged.
 
+Besides the official `CreateSession` / `DeleteSession` / `SendKey`, it accepts `SendCommand`,
+which the official helper does not have (`mozc.el` does not use it; it is for other front ends).
+
+| Request | What it does |
+|:---|:---|
+| `(EVENT_ID SendCommand SESSION_ID convert-reverse "TEXT")` | Converts TEXT again (reconversion). The reply is a conversion of TEXT's reading; canceling it (`escape`) commits TEXT as it was. Text that cannot be converted does nothing (a reply without `preedit`) |
+| `(EVENT_ID SendCommand SESSION_ID undo)` | Brings the last commit back as a composition. `deletion-range` in the reply is the committed text to delete |
+
+`(send-command . (convert-reverse undo))` in the greeting lists the commands it accepts. A helper
+without it (v0.0.9 or older) exits on `SendCommand`, so check before sending one.
+
 | | Official `mozc_emacs_helper` | This |
 |:---|:---|:---|
 | Where conversion runs | `mozc_server` (separate process) | inside the helper |
@@ -295,6 +306,17 @@ The helper adds four things to the official one:
    automatically). If MODULE.bazel adds an external file, `mini_bazel.py` stops with "not found";
    add that `http_archive` to `$externals`.
 3. Run the check above and try typing in Emacs.
+
+### Version numbers
+
+From v0.1 on, a version is `v0.<helper revision>.<Mozc's BUILD_OSS>`. The last number is
+`BUILD_OSS` in Mozc's `src/version.bzl` (6354 in Mozc 3.35.6354).
+
+- Updating only Mozc changes the last number (v0.1.6354 → v0.1.6400, for example)
+- Changing the helper raises the middle number by one (v0.1.6354 → v0.2.6354, for example)
+
+Mozc does not raise its version on every commit, so a newer Mozc commit may keep the last number.
+The release notes ("Built from") name the commit it was built from.
 
 When the build fails, where to fix depends on the stage. In the work directory, `mozc\` is the
 patched Mozc source and `out\` is the ninja build directory; running `ninja` in `out\` redoes only

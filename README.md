@@ -45,6 +45,17 @@ Mozc 公式の `mozc_emacs_helper` は、別プロセスの変換サーバーに
 自分の中に持ち、変換を自分で行います。`mozc.el` とのやり取り（標準入出力の
 S 式）は公式と同じなので、Emacs 側は公式の `mozc.el` がそのまま使えます。
 
+公式の `CreateSession` / `DeleteSession` / `SendKey` に加えて、公式にない `SendCommand` を
+受け付けます（`mozc.el` は使いません。ほかのフロントエンド向け）。
+
+| 要求 | 内容 |
+|:---|:---|
+| `(EVENT_ID SendCommand SESSION_ID convert-reverse "文字列")` | 文字列を変換し直す（再変換）。返事は文字列の読みを変換した状態で、取り消す（`escape`）と元の文字列がそのまま確定する。変換できない文字列のときは何も起きない（`preedit` の無い返事） |
+| `(EVENT_ID SendCommand SESSION_ID undo)` | 直前の確定を取り消して未確定に戻す。確定した文字を消す範囲が `deletion-range` で返る |
+
+挨拶の行の `(send-command . (convert-reverse undo))` が、受け付けるコマンドの一覧です。
+これの無い helper（v0.0.9 以前）は `SendCommand` を受け取ると終了するので、送る前に確かめてください。
+
 | 項目 | 公式 `mozc_emacs_helper` | これ |
 |:---|:---|:---|
 | 変換する場所 | `mozc_server`（別プロセス） | helper の中 |
@@ -293,6 +304,18 @@ helper で手を入れているのは次の 4 点です。
    MODULE.bazel に外部ファイルが増えた場合は `mini_bazel.py` が「見つからない」と止まるので、
    その `http_archive` を `$externals` に足します。
 3. 上の「動作確認」と、Emacs での入力・変換を確かめます。
+
+### 版の付け方
+
+v0.1 からは `v0.<helper の改版>.<Mozc の BUILD_OSS>` です。最後の数字は、Mozc の
+`src/version.bzl` の `BUILD_OSS`（Mozc の版 3.35.6354 の 6354）です。
+
+- Mozc だけを新しくしたときは、最後の数字が変わります（例: v0.1.6354 → v0.1.6400）
+- helper 側を変えたときは、真ん中の数字を 1 つ上げます（例: v0.1.6354 → v0.2.6354）
+
+Mozc は版の数字を毎コミット上げるわけではないので、Mozc のコミットを新しくしても
+最後の数字が変わらないことがあります。どのコミットでビルドしたかは、Release の説明の
+「ビルド元」に出ます。
 
 ビルドが通らないときは、失敗した段階で直す場所が決まっています。作業ディレクトリの
 `mozc\` は Mozc のソース（パッチ適用済み）、`out\` は ninja のビルドディレクトリで、

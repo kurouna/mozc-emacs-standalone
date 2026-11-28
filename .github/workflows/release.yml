@@ -100,6 +100,16 @@ jobs:
                  .\dist\mozc_emacs_helper.exe --suppress_stderr | Select-Object -Last 1
           Write-Host $out
           if ($out -notmatch '\(result \.') { throw 'smoke test failed: no result' }
+          # Reconvert "漢字": SendCommand must give a conversion with a candidate window.
+          # The first Escape goes back to the reading; the second commits the text as it
+          # was.  The greeting must list the commands.
+          $kanji = "`u{6F22}`u{5B57}"
+          $lines = @("(0 CreateSession)`n(1 SendCommand 1 convert-reverse `"$kanji`")`n(2 SendKey 1 escape)`n(3 SendKey 1 escape)" |
+                     .\dist\mozc_emacs_helper.exe --suppress_stderr)
+          $lines | ForEach-Object { Write-Host $_ }
+          if ($lines[0] -notmatch '\(send-command \. \(convert-reverse undo\)\)') { throw 'smoke test failed: no send-command in the greeting' }
+          if ($lines[2] -notmatch '\(preedit \.' -or $lines[2] -notmatch '\(candidate-window \.') { throw 'smoke test failed: convert-reverse gave no conversion' }
+          if ($lines[4] -notmatch ('\(result \. \(\(type \. string\)\(value \. "' + $kanji + '"\)')) { throw 'smoke test failed: escape did not commit the original text' }
 
       - uses: actions/upload-artifact@v7
         with:
