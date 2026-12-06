@@ -93,6 +93,12 @@ jobs:
           "VERSION=$version" >> $env:GITHUB_ENV
           Write-Host "$name.zip $sha"
 
+      # Before the tests, so that a zip that fails them can still be looked at
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: ${{ env.ZIP }}
+
       - name: Smoke test
         run: |
           # Convert the reading "kanji" and commit; the last line must carry a result
@@ -131,11 +137,6 @@ jobs:
 
       - name: mozc.el compatibility test
         run: .\tests\run-mozc-el-compat.ps1 -Helper dist\mozc_emacs_helper.exe -MozcEl dist\mozc.el
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ${{ env.ZIP_NAME }}
-          path: ${{ env.ZIP }}
 
       - name: Release
         if: github.ref_type == 'tag'

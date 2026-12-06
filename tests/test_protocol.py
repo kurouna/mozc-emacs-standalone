@@ -120,9 +120,16 @@ class Baseline(unittest.TestCase):
             h.close()
             shutil.rmtree(h.profile, ignore_errors=True)
 
+    maxDiff = None
+
     @unittest.skipUnless(os.environ.get('MOZC_BASELINE_HELPER'), 'MOZC_BASELINE_HELPER is not set')
     def test_replies_match_the_baseline(self):
-        base = self.run_script(os.environ['MOZC_BASELINE_HELPER'])
+        # The first run of an exe on a cold machine gave other suggestions for the first key (on CI the
+        # old helper offered か… for k, which it does not on a second run): compare second runs.
+        base_exe = os.environ['MOZC_BASELINE_HELPER']
+        self.run_script(base_exe)
+        self.run_script(EXE)
+        base = self.run_script(base_exe)
         new = self.run_script(EXE)
         # The greeting only gains commands at the end of send-command (the version may change).
         old_cmds, new_cmds = list(base[0].get('send-command', [])), list(new[0]['send-command'])
