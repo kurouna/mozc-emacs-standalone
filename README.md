@@ -252,6 +252,30 @@ helper 単体で、「かんじ」を変換・確定できるかを確かめら�
 "(0 CreateSession)`n(1 SendKey 1 107)`n(2 SendKey 1 97)`n(3 SendKey 1 110)`n(4 SendKey 1 106)`n(5 SendKey 1 105)`n(6 SendKey 1 space)`n(7 SendKey 1 enter)" | .\dist\mozc_emacs_helper.exe --suppress_stderr
 ```
 
+`mozc.el` から使えるかは、手を入れていない `mozc.el` を Emacs のバッチモードで動かすテストで確かめます
+（Emacs が要ります）。挨拶・変換・確定・取り消し・`mozc-mode` の入れ直しを、候補の表示の 2 つの型
+（overlay と echo-area）で試します。
+
+```powershell
+.\tests\run-mozc-el-compat.ps1 -Helper dist\mozc_emacs_helper.exe -MozcEl dist\mozc.el
+```
+
+helper は一時ディレクトリの profile で動き、テストは既定の profile（`%USERPROFILE%\AppData\LocalLow\Mozc`）に
+触れていないことも確かめます。`-MozcEl` を省くと、`build.ps1` と同じ版の Mozc 公式 `mozc.el` を取得し、
+SHA-256 を確かめて使います。
+
+## mozc.el との互換性
+
+この helper は、Emacs の素の `mozc.el` から使えることを最優先にしています。helper に機能を足すときは
+次を守ります。
+
+- 既存のコマンド（`CreateSession`・`DeleteSession`・`SendKey`、既にある `SendCommand`）の受け付け方・
+  返事・出力の項目を変えない。挨拶と出力は項目を足すだけで、削ったり意味を変えたりしない
+- 新しい機能は、フロントエンドが自分から送ったときだけ動く（`mozc.el` は `SendCommand` を送らない）
+- 挨拶は 1 行の正しい S 式のままにする（`mozc.el` は挨拶を `read` で読み、`mozc-emacs-helper`・
+  `version`・`config` だけを使う）
+- 上の互換テストが通らない版は出さない
+
 ## 制限事項
 
 - **複数の Emacs で同時に使う場合**：Emacs ごとに helper が 1 つずつ起動します。Mozc は変換
@@ -280,6 +304,7 @@ helper 単体で、「かんじ」を変換・確定できるかを確かめら�
 | `compat/` | MinGW に無いヘッダの代わり（`atlbase.h` / `aux_ulib.h`） |
 | `mozc-user-dict.el` | Emacs からユーザー辞書を編集する（`build.ps1` が `-OutDir` にコピーする） |
 | `mozc-config.el` | Emacs から Mozc の設定を変える（`build.ps1` が `-OutDir` にコピーする） |
+| `tests/` | mozc.el 互換テスト（素の `mozc.el` を Emacs のバッチモードで動かす） |
 
 helper で手を入れているのは次の 4 点です。
 
@@ -303,7 +328,9 @@ helper で手を入れているのは次の 4 点です。
    MODULE.bazel に合わせて再実行します（abseil / protobuf は自動で作り直されます）。
    MODULE.bazel に外部ファイルが増えた場合は `mini_bazel.py` が「見つからない」と止まるので、
    その `http_archive` を `$externals` に足します。
-3. 上の「動作確認」と、Emacs での入力・変換を確かめます。
+3. `tests\run-mozc-el-compat.ps1` の `$mozcCommit` と `$mozcElSha256` を、新しいコミットの `mozc.el` に
+   合わせます。
+4. 上の「動作確認」・mozc.el 互換テストと、Emacs での入力・変換を確かめます。
 
 ### 版の付け方
 

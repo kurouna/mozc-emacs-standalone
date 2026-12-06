@@ -253,6 +253,30 @@ Converts the reading kanji and commits it. You are fine if the last line has `(r
 "(0 CreateSession)`n(1 SendKey 1 107)`n(2 SendKey 1 97)`n(3 SendKey 1 110)`n(4 SendKey 1 106)`n(5 SendKey 1 105)`n(6 SendKey 1 space)`n(7 SendKey 1 enter)" | .\dist\mozc_emacs_helper.exe --suppress_stderr
 ```
 
+Whether `mozc.el` can use the helper is checked by running an unmodified `mozc.el` in Emacs' batch mode
+(needs Emacs). It tries the greeting, conversion, commit, cancel and turning `mozc-mode` off and on, with
+both candidate styles (overlay and echo-area).
+
+```powershell
+.\tests\run-mozc-el-compat.ps1 -Helper dist\mozc_emacs_helper.exe -MozcEl dist\mozc.el
+```
+
+The helper runs on a temporary profile, and the test also checks that the default profile
+(`%USERPROFILE%\AppData\LocalLow\Mozc`) is untouched. Without `-MozcEl` it downloads Mozc's own `mozc.el`
+at the commit `build.ps1` builds and checks its SHA-256.
+
+## Compatibility with mozc.el
+
+Working from Emacs' stock `mozc.el` comes first. Anything added to the helper keeps to these rules:
+
+- Existing commands (`CreateSession`, `DeleteSession`, `SendKey` and the `SendCommand`s already there)
+  keep how they are accepted, their replies and their output fields. The greeting and the output only
+  gain fields; nothing is removed or changes meaning
+- New features act only when a front end sends them (`mozc.el` never sends `SendCommand`)
+- The greeting stays one well-formed S-expression on one line (`mozc.el` `read`s it and uses only
+  `mozc-emacs-helper`, `version` and `config`)
+- No release ships without passing the compatibility test above
+
 ## Limitations
 
 - **Several Emacs at once**: each Emacs starts its own helper, while Mozc assumes a single
@@ -282,6 +306,7 @@ Converts the reading kanji and commits it. You are fine if the last line has `(r
 | `compat/` | Stand-ins for headers MinGW lacks (`atlbase.h`, `aux_ulib.h`) |
 | `mozc-user-dict.el` | Edits the user dictionary from Emacs (`build.ps1` copies it to `-OutDir`) |
 | `mozc-config.el` | Changes Mozc's settings from Emacs (`build.ps1` copies it to `-OutDir`) |
+| `tests/` | mozc.el compatibility test (runs stock `mozc.el` in Emacs' batch mode) |
 
 The helper adds four things to the official one:
 
@@ -305,7 +330,8 @@ The helper adds four things to the official one:
    `$protobuf` and `$externals` to match and run it again (abseil and protobuf are rebuilt
    automatically). If MODULE.bazel adds an external file, `mini_bazel.py` stops with "not found";
    add that `http_archive` to `$externals`.
-3. Run the check above and try typing in Emacs.
+3. Set `$mozcCommit` and `$mozcElSha256` in `tests\run-mozc-el-compat.ps1` to the new commit's `mozc.el`.
+4. Run the check and the mozc.el compatibility test above, and try typing in Emacs.
 
 ### Version numbers
 
