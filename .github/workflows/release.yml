@@ -107,9 +107,22 @@ jobs:
           $lines = @("(0 CreateSession)`n(1 SendCommand 1 convert-reverse `"$kanji`")`n(2 SendKey 1 escape)`n(3 SendKey 1 escape)" |
                      .\dist\mozc_emacs_helper.exe --suppress_stderr)
           $lines | ForEach-Object { Write-Host $_ }
-          if ($lines[0] -notmatch '\(send-command \. \(convert-reverse undo\)\)') { throw 'smoke test failed: no send-command in the greeting' }
+          if ($lines[0] -notmatch '\(send-command \. \(convert-reverse undo set-context\)\)') { throw 'smoke test failed: no send-command in the greeting' }
           if ($lines[2] -notmatch '\(preedit \.' -or $lines[2] -notmatch '\(candidate-window \.') { throw 'smoke test failed: convert-reverse gave no conversion' }
           if ($lines[4] -notmatch ('\(result \. \(\(type \. string\)\(value \. "' + $kanji + '"\)')) { throw 'smoke test failed: escape did not commit the original text' }
+
+      # The commands this helper adds, and (against the latest release) that replies to the same
+      # requests without set-context are unchanged.
+      - name: Protocol tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'baseline'
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern '*-win-x64.zip' --dir $base
+          Expand-Archive -Path (Get-ChildItem $base -Filter *.zip | Select-Object -First 1).FullName -DestinationPath $base
+          $env:MOZC_BASELINE_HELPER = (Get-ChildItem $base -Recurse -Filter mozc_emacs_helper.exe | Select-Object -First 1).FullName
+          Write-Host "baseline: $env:MOZC_BASELINE_HELPER"
+          python -I -X utf8 tests\test_protocol.py dist\mozc_emacs_helper.exe
 
       # Stock mozc.el must keep working with the helper (README: Compatibility with mozc.el).
       # dist\mozc.el is the copy the zip ships.

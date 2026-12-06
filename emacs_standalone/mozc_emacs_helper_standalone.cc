@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -169,22 +170,45 @@ void PrintGreetingMessage() {
   absl::FPrintF(stdout,
                 "((mozc-emacs-helper . t)(version . %s)"
                 "(config . ((preedit-method . %s)))"
-                "(send-command . (convert-reverse undo)))\n",
+                "(send-command . (convert-reverse undo set-context)))\n",
                 QuoteString(Version::GetMozcVersion()), preedit_method);
   fflush(stdout);
+}
+
+// The most of the text before the cursor that set-context keeps, in code
+// points (front ends send at most 256).
+constexpr size_t kMaxContextChars = 256;
+
+// The last `max_chars` code points of UTF-8 `text`.
+std::string LastCodePoints(absl::string_view text, size_t max_chars) {
+  size_t chars = 0;
+  size_t start = text.size();
+  while (start > 0 && chars < max_chars) {
+    --start;
+    // Count lead bytes only (not 10xxxxxx continuation bytes).
+    if ((static_cast<unsigned char>(text[start]) & 0xC0) != 0x80) {
+      ++chars;
+    }
+  }
+  return std::string(text.substr(start));
 }
 
 // Parses a SendCommand line, which the official helper does not accept:
 //     (EVENT_ID SendCommand SESSION_ID convert-reverse "TEXT")
 //     (EVENT_ID SendCommand SESSION_ID undo)
+//     (EVENT_ID SendCommand SESSION_ID set-context "TEXT")
 // convert-reverse converts TEXT again (reconversion): the reply is a
 // conversion of TEXT's reading, and canceling it commits TEXT as it was.
 // undo brings the last commit back as a composition, with a deletion range
 // for the committed text.
+// set-context gives TEXT, the text before the cursor, to the next SendKey of
+// the session only (Mozc's client context); it is not a Mozc SessionCommand,
+// so it goes to `context` and `input` is left alone.
 // Returns false for any other line, which ParseInputLine then reads.  Errors
 // end the helper, as ParseInputLine does.
 bool ParseSendCommand(absl::string_view line, uint32_t* event_id,
-                      uint32_t* session_id, commands::Input* input) {
+                      uint32_t* session_id, commands::Input* input,
+                      std::optional<std::string>* context) {
   std::vector<std::string> tokens;
   if (!TokenizeSExpr(line, &tokens) || tokens.size() < 3 ||
       tokens[2] != "SendCommand") {
@@ -203,9 +227,20 @@ bool ParseSendCommand(absl::string_view line, uint32_t* event_id,
   if (!absl::SimpleAtoi(tokens[3], session_id)) {
     ErrorExit(kErrWrongTypeArgument, "Session ID is not an integer");
   }
+  const std::string& name = tokens[4];
+  if (name == "set-context") {
+    std::string text;
+    if (tokens.size() != 7) {
+      ErrorExit(kErrWrongNumberOfArguments, "Wrong number of arguments");
+    }
+    if (tokens[5][0] != '\"' || !UnquoteString(tokens[5], &text)) {
+      ErrorExit(kErrWrongTypeArgument, "Wrong text literal");
+    }
+    *context = LastCodePoints(text, kMaxContextChars);
+    return true;
+  }
   input->set_type(commands::Input::SEND_COMMAND);
   commands::SessionCommand* command = input->mutable_command();
-  const std::string& name = tokens[4];
   if (name == "convert-reverse") {
     std::string text;
     if (tokens.size() != 7) {
@@ -245,10 +280,24 @@ bool IsAbsolutePath(absl::string_view path) {
 #endif  // _WIN32
 }
 
+void PrintReply(uint32_t event_id, uint32_t session_id,
+                const commands::Output& output) {
+  std::vector<std::string> buffer;
+  PrintMessage(output, &buffer);
+  absl::FPrintF(
+      stdout, "((emacs-event-id . %u)(emacs-session-id . %u)(output . %s))\n",
+      event_id, session_id, absl::StrJoin(buffer, ""));
+  fflush(stdout);
+}
+
 void ProcessLoop(SessionHandler& handler) {
   // The emacs protocol carries 32-bit session ids, while SessionHandler uses
   // 64-bit ones.  Map small sequential ids to the engine's ids.
   absl::flat_hash_map<uint32_t, uint64_t> sessions;
+  // set-context: the text before the cursor for the next request of a
+  // session, used only if that request is a SendKey.  Any request of the
+  // session takes it out, so it never outlives the next one.
+  absl::flat_hash_map<uint32_t, std::string> pending_context;
   uint32_t next_session_id = 1;
   absl::Time last_sync = absl::InfinitePast();
   commands::Command command;
@@ -261,10 +310,23 @@ void ProcessLoop(SessionHandler& handler) {
     command.Clear();
     uint32_t event_id = 0;
     uint32_t session_id = 0;
+    std::optional<std::string> context;
 
     if (!ParseSendCommand(line, &event_id, &session_id,
-                          command.mutable_input())) {
+                          command.mutable_input(), &context)) {
       ParseInputLine(line, &event_id, &session_id, command.mutable_input());
+    }
+
+    if (context.has_value()) {
+      // Kept for the next SendKey; the reply is an empty output.  An empty
+      // TEXT is left undefined by the protocol and keeps nothing.
+      if (context->empty()) {
+        pending_context.erase(session_id);
+      } else {
+        pending_context[session_id] = *std::move(context);
+      }
+      PrintReply(event_id, session_id, command.output());
+      continue;
     }
 
     switch (command.input().type()) {
@@ -275,11 +337,15 @@ void ProcessLoop(SessionHandler& handler) {
           }
           session_id = next_session_id++;
           sessions[session_id] = id;
+          // Text sent for this id before it named a session is not this
+          // session's.
+          pending_context.erase(session_id);
         } else {
           ErrorExit(kErrSessionError, "Session failed");
         }
         break;
       case commands::Input::DELETE_SESSION:
+        pending_context.erase(session_id);
         if (auto it = sessions.find(session_id); it != sessions.end()) {
           command.mutable_input()->set_id(it->second);
           Eval(handler, command);
@@ -289,6 +355,15 @@ void ProcessLoop(SessionHandler& handler) {
         break;
       case commands::Input::SEND_KEY:
       case commands::Input::SEND_COMMAND: {
+        if (auto pending = pending_context.extract(session_id);
+            !pending.empty() &&
+            command.input().type() == commands::Input::SEND_KEY) {
+          // Mozc reads it on a key that starts a composition (and with a
+          // composition it keeps or drops its conversion history to match
+          // the text), as other front ends send it with every key.
+          command.mutable_input()->mutable_context()->set_preceding_text(
+              std::move(pending.mapped()));
+        }
         auto it = sessions.find(session_id);
         if (it == sessions.end()) {
           // Start a session for an id this helper does not know, as
@@ -335,14 +410,7 @@ void ProcessLoop(SessionHandler& handler) {
     }
 
     RemoveUsageData(command.mutable_output());
-
-    std::vector<std::string> buffer;
-    PrintMessage(command.output(), &buffer);
-    const std::string output = absl::StrJoin(buffer, "");
-    absl::FPrintF(
-        stdout, "((emacs-event-id . %u)(emacs-session-id . %u)(output . %s))\n",
-        event_id, session_id, output);
-    fflush(stdout);
+    PrintReply(event_id, session_id, command.output());
   }
 }
 
