@@ -52,9 +52,11 @@ which the official helper does not have (`mozc.el` does not use it; it is for ot
 |:---|:---|
 | `(EVENT_ID SendCommand SESSION_ID convert-reverse "TEXT")` | Converts TEXT again (reconversion). The reply is a conversion of TEXT's reading; canceling it (`escape`) commits TEXT as it was. Text that cannot be converted does nothing (a reply without `preedit`) |
 | `(EVENT_ID SendCommand SESSION_ID undo)` | Brings the last commit back as a composition. `deletion-range` in the reply is the committed text to delete |
+| `(EVENT_ID SendCommand SESSION_ID set-context "TEXT")` | Gives the text before the cursor as a hint for the next conversion. The reply is an empty output `()`. It applies to the next `SendKey` only, and Mozc reads it when that key starts a reading (Mozc's `context.preceding_text`). For example, after `"3"` じ becomes 時 instead of 地. The last 256 characters are used |
 
-`(send-command . (convert-reverse undo))` in the greeting lists the commands it accepts. A helper
-without it (v0.0.9 or older) exits on `SendCommand`, so check before sending one.
+`(send-command . (convert-reverse undo set-context))` in the greeting lists the commands it accepts.
+A helper without it (v0.0.9 or older) exits on `SendCommand`, and one without `set-context` (v0.1 or
+older) exits on `set-context`, so check before sending one.
 
 | | Official `mozc_emacs_helper` | This |
 |:---|:---|:---|
@@ -265,6 +267,14 @@ The helper runs on a temporary profile, and the test also checks that the defaul
 (`%USERPROFILE%\AppData\LocalLow\Mozc`) is untouched. Without `-MozcEl` it downloads Mozc's own `mozc.el`
 at the commit `build.ps1` builds and checks its SHA-256.
 
+The tests of the extra commands (`SendCommand`) run on Python 3. With `MOZC_BASELINE_HELPER` set to the
+previous helper, they also check that replies to the same requests without `set-context` are unchanged.
+
+```powershell
+$env:MOZC_BASELINE_HELPER = "C:\path\to\previous\mozc_emacs_helper.exe"   # leave out to skip the comparison
+py -I -X utf8 tests\test_protocol.py dist\mozc_emacs_helper.exe
+```
+
 ## Compatibility with mozc.el
 
 Working from Emacs' stock `mozc.el` comes first. Anything added to the helper keeps to these rules:
@@ -306,7 +316,7 @@ Working from Emacs' stock `mozc.el` comes first. Anything added to the helper ke
 | `compat/` | Stand-ins for headers MinGW lacks (`atlbase.h`, `aux_ulib.h`) |
 | `mozc-user-dict.el` | Edits the user dictionary from Emacs (`build.ps1` copies it to `-OutDir`) |
 | `mozc-config.el` | Changes Mozc's settings from Emacs (`build.ps1` copies it to `-OutDir`) |
-| `tests/` | mozc.el compatibility test (runs stock `mozc.el` in Emacs' batch mode) |
+| `tests/` | mozc.el compatibility test (runs stock `mozc.el` in Emacs' batch mode) and the tests of the extra commands (`test_protocol.py`) |
 
 The helper adds four things to the official one:
 
@@ -331,7 +341,8 @@ The helper adds four things to the official one:
    automatically). If MODULE.bazel adds an external file, `mini_bazel.py` stops with "not found";
    add that `http_archive` to `$externals`.
 3. Set `$mozcCommit` and `$mozcElSha256` in `tests\run-mozc-el-compat.ps1` to the new commit's `mozc.el`.
-4. Run the check and the mozc.el compatibility test above, and try typing in Emacs.
+4. Run the check, the mozc.el compatibility test and `test_protocol.py` (against the previous release)
+   above, and try typing in Emacs.
 
 ### Version numbers
 

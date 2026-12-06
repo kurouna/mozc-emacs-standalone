@@ -52,9 +52,11 @@ S 式）は公式と同じなので、Emacs 側は公式の `mozc.el` がその�
 |:---|:---|
 | `(EVENT_ID SendCommand SESSION_ID convert-reverse "文字列")` | 文字列を変換し直す（再変換）。返事は文字列の読みを変換した状態で、取り消す（`escape`）と元の文字列がそのまま確定する。変換できない文字列のときは何も起きない（`preedit` の無い返事） |
 | `(EVENT_ID SendCommand SESSION_ID undo)` | 直前の確定を取り消して未確定に戻す。確定した文字を消す範囲が `deletion-range` で返る |
+| `(EVENT_ID SendCommand SESSION_ID set-context "文字列")` | カーソルの前の文字列を渡し、次の変換の手がかりにする。返事は空の出力 `()`。直後の `SendKey` にだけ効き、そのキーで読みを打ち始めたときに Mozc が読む（Mozc の `context.preceding_text`）。例：`"3"` の後の「じ」は「地」でなく「時」になる。末尾の 256 文字までを使う |
 
-挨拶の行の `(send-command . (convert-reverse undo))` が、受け付けるコマンドの一覧です。
-これの無い helper（v0.0.9 以前）は `SendCommand` を受け取ると終了するので、送る前に確かめてください。
+挨拶の行の `(send-command . (convert-reverse undo set-context))` が、受け付けるコマンドの一覧です。
+これの無い helper（v0.0.9 以前）は `SendCommand` を受け取ると終了し、`set-context` の無い helper
+（v0.1 以前）は `set-context` で終了するので、送る前に確かめてください。
 
 | 項目 | 公式 `mozc_emacs_helper` | これ |
 |:---|:---|:---|
@@ -264,6 +266,14 @@ helper は一時ディレクトリの profile で動き、テストは既定の 
 触れていないことも確かめます。`-MozcEl` を省くと、`build.ps1` と同じ版の Mozc 公式 `mozc.el` を取得し、
 SHA-256 を確かめて使います。
 
+追加のコマンド（`SendCommand`）のテストは Python 3 で動きます。`MOZC_BASELINE_HELPER` に前の版の
+helper を指定すると、`set-context` を送らない同じ要求への返事が前の版と同じかも比べます。
+
+```powershell
+$env:MOZC_BASELINE_HELPER = "C:\path\to\previous\mozc_emacs_helper.exe"   # 省けば比べない
+py -I -X utf8 tests\test_protocol.py dist\mozc_emacs_helper.exe
+```
+
 ## mozc.el との互換性
 
 この helper は、Emacs の素の `mozc.el` から使えることを最優先にしています。helper に機能を足すときは
@@ -304,7 +314,7 @@ SHA-256 を確かめて使います。
 | `compat/` | MinGW に無いヘッダの代わり（`atlbase.h` / `aux_ulib.h`） |
 | `mozc-user-dict.el` | Emacs からユーザー辞書を編集する（`build.ps1` が `-OutDir` にコピーする） |
 | `mozc-config.el` | Emacs から Mozc の設定を変える（`build.ps1` が `-OutDir` にコピーする） |
-| `tests/` | mozc.el 互換テスト（素の `mozc.el` を Emacs のバッチモードで動かす） |
+| `tests/` | mozc.el 互換テスト（素の `mozc.el` を Emacs のバッチモードで動かす）と、追加のコマンドのテスト（`test_protocol.py`） |
 
 helper で手を入れているのは次の 4 点です。
 
@@ -330,7 +340,8 @@ helper で手を入れているのは次の 4 点です。
    その `http_archive` を `$externals` に足します。
 3. `tests\run-mozc-el-compat.ps1` の `$mozcCommit` と `$mozcElSha256` を、新しいコミットの `mozc.el` に
    合わせます。
-4. 上の「動作確認」・mozc.el 互換テストと、Emacs での入力・変換を確かめます。
+4. 上の「動作確認」・mozc.el 互換テスト・`test_protocol.py`（前の版と比べる）と、Emacs での入力・変換を
+   確かめます。
 
 ### 版の付け方
 

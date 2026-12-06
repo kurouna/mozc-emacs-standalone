@@ -89,6 +89,47 @@ class SetContext(Base):
                 shutil.rmtree(h.profile, ignore_errors=True)
 
 
+class ContextEffect(unittest.TestCase):
+    """Mozc reads the context on the key that starts a composition: a number before the cursor turns
+    じ into 時 (it rebuilds its conversion history from a trailing number), and text that does not end
+    with that history drops it again."""
+
+    def run_steps(self, *steps):
+        """Runs steps on a fresh helper: a str is a set-context, a tuple a key, None converts じ."""
+        h = Helper(EXE)
+        try:
+            h.create()
+            got = []
+            for st in steps:
+                if isinstance(st, str):
+                    self.assertEqual(h.command('set-context', st), {})
+                elif isinstance(st, tuple):
+                    h.request(f'{st[0]} {h.sid} {st[1]}')
+                else:
+                    h.type('ji')
+                    got.append(preedit_text(h.key('space')))
+                    for _ in range(3):
+                        if not h.key('escape').get('preedit'):
+                            break
+            return got
+        finally:
+            h.close()
+            shutil.rmtree(h.profile, ignore_errors=True)
+
+    def test_a_number_before_the_cursor_changes_the_conversion(self):
+        self.assertEqual(self.run_steps(None), ['地'])
+        self.assertEqual(self.run_steps('3', None), ['時'])
+        self.assertEqual(self.run_steps('今日は3', None), ['時'])
+
+    def test_the_context_is_for_the_next_key_only(self):
+        self.assertEqual(self.run_steps('3', ('SendKey', 'left'), None), ['地'])
+        self.assertEqual(self.run_steps('3', ('SendCommand', 'undo'), None), ['地'])
+
+    def test_a_context_that_does_not_end_with_the_history_drops_it(self):
+        self.assertEqual(self.run_steps('3', None, None), ['時', '時'])
+        self.assertEqual(self.run_steps('3', None, 'あ', None), ['時', '地'])
+
+
 class Baseline(unittest.TestCase):
     """Without set-context, replies are the same as the given older helper's."""
 
